@@ -15,7 +15,7 @@ export default async (request) => {
       }
       let data;
       try { data = JSON.parse(raw); } catch { return json({ error: 'El proyecto no tiene un formato JSON válido.' }, 400); }
-      if (!data || typeof data !== 'object' || typeof data.art !== 'string' || !(Array.isArray(data.layers) || Array.isArray(data.masks))) {
+      if (!data || typeof data !== 'object' || typeof data.art !== 'string' || !Array.isArray(data.masks)) {
         return json({ error: 'Faltan datos necesarios para publicar la maqueta.' }, 400);
       }
       if (data.name) data.name = String(data.name).slice(0, 120);

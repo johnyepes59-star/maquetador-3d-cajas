@@ -31,6 +31,7 @@ button.p{width:100%;background:var(--on);border-color:var(--on);color:#fff;paddi
 :focus-visible{outline:2px solid var(--on);outline-offset:2px}
 footer{padding:12px 20px;border-top:1px solid var(--line)}footer label{margin:0 0 8px}
 #v{flex:1;min-height:0;position:relative;touch-action:none;cursor:grab;background:radial-gradient(circle at 50% 35%,#fff,#c9ccd2)}#v canvas{position:absolute;inset:0}
+.zoom-controls{position:absolute;right:14px;top:14px;z-index:4;display:flex;flex-direction:column;gap:6px;padding:6px;border:1px solid #0002;border-radius:14px;background:#ffffffd9;box-shadow:0 4px 16px #0002;backdrop-filter:blur(8px)}.zoom-controls button{width:38px;height:38px;padding:0;border-radius:10px;font-size:20px;line-height:1;color:#28232d;background:#fff}.zoom-controls button:last-child{font-size:11px;font-weight:600}
 #empty{position:absolute;top:18px;left:50%;transform:translateX(-50%);z-index:2;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 18px;width:max-content;max-width:90%;text-align:center}
 .dock{margin:12px auto;width:min(94%,560px);background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px 16px;box-shadow:0 8px 28px #0000001a}
 #bar{display:flex;gap:12px;align-items:center;margin:0 0 8px}#bar input{flex:1}
@@ -104,7 +105,7 @@ body.viewer-mode{display:block;height:100dvh;overflow:hidden}body.viewer-mode as
 <footer><label>Nombre del proyecto<input type="text" id="name" placeholder="Caja Chocolate"></label>
 <button class="p" id="publish">Publicar y copiar enlace del cliente</button><button id="send" style="width:100%;margin-top:8px">Descargar maqueta HTML</button><p id="note" role="status"></p></footer>
 </aside>
-<main><div id="empty">Sube tus archivos o mira el ejemplo</div><div id="v"></div><div class="dock"><label id="bar">Cerrar<input type="range" id="open" min="0" max="100" value="0" aria-label="Abrir la caja">Abrir</label><nav><button data-u="art" aria-pressed="true">Arte</button><button data-u="fin" aria-pressed="true">Acabados</button><button data-u="die" aria-pressed="false">Troquel</button><button id="hd" aria-pressed="false">Full HD</button></nav></div></main>
+<main><div id="empty">Sube tus archivos o mira el ejemplo</div><div id="v"><div class="zoom-controls" aria-label="Controles de zoom"><button id="zoom-in" type="button" aria-label="Acercar" title="Acercar">＋</button><button id="zoom-out" type="button" aria-label="Alejar" title="Alejar">−</button><button id="zoom-reset" type="button" aria-label="Restablecer zoom" title="Restablecer zoom">1:1</button></div></div><div class="dock"><label id="bar">Cerrar<input type="range" id="open" min="0" max="100" value="0" aria-label="Abrir la caja">Abrir</label><nav><button data-u="art" aria-pressed="true">Arte</button><button data-u="fin" aria-pressed="true">Acabados</button><button data-u="die" aria-pressed="false">Troquel</button><button id="hd" aria-pressed="false">Full HD</button></nav></div></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const ME=document.currentScript.textContent,SHELL=document.querySelector('aside').outerHTML+document.querySelector('main').outerHTML;
@@ -172,7 +173,8 @@ function pack(){
  layers.forEach(l=>{if(!l.image||!l.visible)return;const t=cv(a.width,a.height),T=t.getContext('2d');T.fillStyle='#fff';T.fillRect(0,0,t.width,t.height);drawLayer(T,l,q);const d=T.getImageData(0,0,t.width,t.height).data;
   const target=(l.type==='emboss'||l.type==='window')?db.data:da.data,ch=({gold:0,silver:1,uv:2,emboss:0,window:1})[l.type];
   for(let i=0;i<d.length;i+=4){const value=255-(d[i]+d[i+1]+d[i+2])/3,idx=i+ch;target[idx]=Math.max(target[idx],value)}});
- // The shader expects an opaque white mask for each channel; unused channels remain zero.
+ // Keep mask texels opaque: transparent ImageData can be premultiplied to black by WebGL.
+ for(let i=3;i<da.data.length;i+=4){da.data[i]=255;db.data[i]=255}
  A.putImageData(da,0,0);B.putImageData(db,0,0);return[a,b]}
 
 function findFaces(segs,tol,root){
@@ -352,8 +354,13 @@ $('send').onclick=async()=>{const note=t=>$('note').textContent=t;
  try{const dl=window.claude&&await claude.use('downloads');if(dl)await dl.save({filename:file,data:html});
   else{const u=URL.createObjectURL(new Blob([html],{type:'text/html'})),l=Object.assign(document.createElement('a'),{href:u,download:file});document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}
   note('Descargada: '+file)}catch{note('No se descargó. Vuelve a intentarlo y acepta la descarga.')}};
-let rx=.38,ry=-.5,d=null,start=null;
-v.onpointerdown=e=>{start=[e.clientX,e.clientY];d=[e.clientX,e.clientY];v.setPointerCapture(e.pointerId)};
+let rx=.38,ry=-.5,d=null,start=null;const defaultDist=500;
+function zoom(factor){dist=Math.max(180,Math.min(1800,dist*factor));dirty=true}
+$('zoom-in').onclick=e=>{e.stopPropagation();zoom(.82)};
+$('zoom-out').onclick=e=>{e.stopPropagation();zoom(1.22)};
+$('zoom-reset').onclick=e=>{e.stopPropagation();dist=defaultDist;dirty=true};
+v.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY<0?.9:1.1)},{passive:false});
+v.onpointerdown=e=>{if(e.target.closest('.zoom-controls'))return;start=[e.clientX,e.clientY];d=[e.clientX,e.clientY];v.setPointerCapture(e.pointerId)};
 v.onpointermove=e=>{if(!d)return;ry+=(e.clientX-d[0])*.01;rx=Math.max(.03,Math.min(1.45,rx+(e.clientY-d[1])*.01));d=[e.clientX,e.clientY];dirty=true};
 v.onpointerup=e=>{d=null;if(!die||!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return;
  const b=R.domElement.getBoundingClientRect(),ray=new THREE.Raycaster;box.updateMatrixWorld(true);
